@@ -7,22 +7,30 @@ const COURRIEL_RESTAURANT = process.env.COURRIEL_RESTAURANT || GMAIL_USER;
 
 const transport =
   GMAIL_USER && GMAIL_APP_PASSWORD
-    ? nodemailer.createTransport({ service: "gmail", auth: { user: GMAIL_USER, pass: GMAIL_APP_PASSWORD } })
+    ? nodemailer.createTransport({
+        service: "gmail",
+        auth: { user: GMAIL_USER, pass: GMAIL_APP_PASSWORD },
+        connectionTimeout: 10000,
+        greetingTimeout: 10000,
+        socketTimeout: 15000,
+      })
     : null;
 
-if (!transport) console.warn("Courriels désactivés : GMAIL_USER ou GMAIL_APP_PASSWORD manquant dans .env");
+if (!transport) console.warn("Courriels désactivés : GMAIL_USER ou GMAIL_APP_PASSWORD manquant");
 
 const prix = (montant) => new Intl.NumberFormat("fr-CA", { style: "currency", currency: "CAD" }).format(montant);
 const echapper = (texte) =>
   String(texte).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
-// envoie sans jamais faire échouer la requête : la commande est déjà enregistrée dans data/
+// renvoie true si le courriel est parti, false sinon (sans lancer d'erreur)
 async function envoyer(options) {
-  if (!transport) return;
+  if (!transport) return false;
   try {
     await transport.sendMail({ from: `"QuébeChine" <${GMAIL_USER}>`, ...options });
+    return true;
   } catch (err) {
     console.error(`Échec de l'envoi du courriel « ${options.subject} » :`, err.message);
+    return false;
   }
 }
 
@@ -50,31 +58,34 @@ function detailsClient({ nom, courriel, telephone, date, invites, mode, notes })
 // texte brut + la même chose en HTML échappé, pour que les clients courriel l'affichent bien
 const enHTML = (texte) => `<pre style="font-family:inherit;white-space:pre-wrap">${echapper(texte)}</pre>`;
 
-function courrielsCommande(commande) {
+// au restaurant : c'est cet envoi qui compte
+function courrielCommande(commande) {
   const { client } = commande;
-  const pourRestaurant = `Nouvelle commande ${commande.numero}\n\n${detailsClient(client)}\n\n${resumeCommande(commande)}`;
-  const pourClient =
+  const contenu = `Nouvelle commande ${commande.numero}\n\n${detailsClient(client)}\n\n${resumeCommande(commande)}`;
+  return envoyer({
+    to: COURRIEL_RESTAURANT,
+    replyTo: client.courriel,
+    subject: `Nouvelle commande ${commande.numero} : ${prix(commande.total)}`,
+    text: contenu,
+    html: enHTML(contenu),
+  });
+}
+
+// au client, une fois la commande reçue
+function courrielConfirmation(commande) {
+  const { client } = commande;
+  const contenu =
     `Bonjour ${client.nom},\n\nMerci pour votre commande ${commande.numero}. ` +
     `Nous vous contacterons sous peu pour confirmer les détails.\n\n` +
     `${resumeCommande(commande)}\n\nDate de l'événement : ${client.date} (${client.mode})\n\n` +
     `QuébeChine · 514 885-9312`;
-
-  return Promise.all([
-    envoyer({
-      to: COURRIEL_RESTAURANT,
-      replyTo: client.courriel,
-      subject: `Nouvelle commande ${commande.numero} : ${prix(commande.total)}`,
-      text: pourRestaurant,
-      html: enHTML(pourRestaurant),
-    }),
-    envoyer({
-      to: client.courriel,
-      replyTo: COURRIEL_RESTAURANT,
-      subject: `Votre commande QuébeChine ${commande.numero}`,
-      text: pourClient,
-      html: enHTML(pourClient),
-    }),
-  ]);
+  return envoyer({
+    to: client.courriel,
+    replyTo: COURRIEL_RESTAURANT,
+    subject: `Votre commande QuébeChine ${commande.numero}`,
+    text: contenu,
+    html: enHTML(contenu),
+  });
 }
 
 function courrielContact(demande) {
@@ -95,4 +106,4 @@ function courrielContact(demande) {
   });
 }
 
-module.exports = { courrielsCommande, courrielContact };
+module.exports = { courrielCommande, courrielConfirmation, courrielContact };

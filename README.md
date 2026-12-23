@@ -22,4 +22,10 @@ Gmail refuse le mot de passe normal du compte. Il faut un **mot de passe d'appli
 2. Créez un mot de passe d'application : https://myaccount.google.com/apppasswords
 3. Copiez les 16 caractères dans `GMAIL_APP_PASSWORD` du fichier `.env`.
 
-Sans ces identifiants, le site fonctionne quand même : les commandes sont enregistrées, mais aucun courriel n'est envoyé (un avertissement s'affiche au démarrage). Si un envoi échoue, la commande reste enregistrée et l'erreur est écrite dans le terminal.
+En local, sans ces identifiants, le site fonctionne quand même : les commandes sont enregistrées, mais aucun courriel n'est envoyé (un avertissement s'affiche au démarrage). Si un envoi échoue, la commande reste enregistrée et l'erreur est écrite dans le terminal.
+
+## En ligne (Vercel)
+
+Chaque push sur `main` met le site à jour. Vercel ne permet pas d'écrire dans `data/` : les commandes et les demandes arrivent **seulement par courriel**. Si le courriel au restaurant ne part pas, le client voit une erreur avec le numéro de téléphone.
+
+Ajoutez `GMAIL_USER` et `GMAIL_APP_PASSWORD` (et `COURRIEL_RESTAURANT` au besoin) dans Vercel → restaurant → Settings → Environment Variables, puis redéployez.

@@ -7,12 +7,14 @@ const express = require("express");
 const fs = require("fs");
 const path = require("path");
 const { PLATS, calculerTotaux } = require("./public/js/catalogue");
-const { courrielsCommande, courrielContact } = require("./courriel");
+const { courrielCommande, courrielConfirmation, courrielContact } = require("./courriel");
 
 const app = express();
 const PORT = process.env.PORT || 4242;
 const DOSSIER_DONNEES = path.join(__dirname, "data");
-const COURRIEL_VALIDE = /^\S+@\S+\.\S+$/;
+// une seule adresse : pas de virgule, « ; » ou < > qui ajouteraient des destinataires
+const COURRIEL_VALIDE = /^[^\s@,;:<>()"\\[\]]+@[^\s@,;:<>()"\\[\]]+\.[^\s@,;:<>()"\\[\]]+$/;
+const ERREUR_ENVOI = "Votre demande n'a pas pu être envoyée.";
 const QTE_MAX = 50;
 const DELAI_MIN_JOURS = 1; // un traiteur a besoin d'au moins un jour de préavis
 
@@ -22,10 +24,13 @@ app.use(express.json({ limit: "20kb" }));
 // sert les fichiers HTML/CSS/JS
 app.use(express.static(path.join(__dirname, "public")));
 
-// ajoute une ligne JSON dans data/<fichier> (dossier ignoré par git)
+// ajoute une ligne JSON dans data/<fichier> (dossier ignoré par git) et dit si c'est fait
+// sur Vercel, le disque est en lecture seule : seul le courriel compte
 function enregistrer(fichier, donnees) {
+  if (process.env.VERCEL) return false;
   fs.mkdirSync(DOSSIER_DONNEES, { recursive: true });
   fs.appendFileSync(path.join(DOSSIER_DONNEES, fichier), JSON.stringify(donnees) + "\n");
+  return true;
 }
 
 const texte = (valeur, max = 500) => String(valeur ?? "").trim().slice(0, max);
@@ -81,9 +86,12 @@ app.post("/api/commandes", async (req, res) => {
     lignes: lignesValides,
     ...calculerTotaux(lignesValides),
   };
-  enregistrer("commandes.jsonl", commande);
-  console.log(`Nouvelle commande ${commande.numero} : ${commande.total} $ pour ${infos.nom}`);
-  await courrielsCommande(commande);
+  const enregistree = enregistrer("commandes.jsonl", commande);
+  const envoyee = await courrielCommande(commande);
+  // ne jamais confirmer une commande que le restaurant n'a pas reçue
+  if (!enregistree && !envoyee) return res.status(502).json({ erreur: ERREUR_ENVOI });
+  console.log(`Nouvelle commande ${commande.numero} : ${commande.total} $`);
+  await courrielConfirmation(commande);
 
   res.status(201).json({ numero: commande.numero, total: commande.total });
 });
@@ -102,9 +110,10 @@ app.post("/api/contact", async (req, res) => {
     return res.status(400).json({ erreur: "Il manque des informations dans la demande." });
   }
 
-  enregistrer("contacts.jsonl", demande);
-  console.log(`Nouvelle demande de contact de ${demande.nom}`);
-  await courrielContact(demande);
+  const enregistree = enregistrer("contacts.jsonl", demande);
+  const envoyee = await courrielContact(demande);
+  if (!enregistree && !envoyee) return res.status(502).json({ erreur: ERREUR_ENVOI });
+  console.log("Nouvelle demande de contact");
   res.status(201).json({ ok: true });
 });
 
